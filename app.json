@@ -5,8 +5,14 @@
     "version": "2.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "owner": "manchester-united-165",
     "android": {
       "package": "com.unitedpluse.fanapp"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2fd1eedc-229b-414c-814b-f49ce79a8f4e"
+      }
     }
   }
 }
