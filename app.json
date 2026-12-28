@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "United Pluse",
+    "slug": "united-pluse",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.unitedpluse.fanapp"
+    }
+  }
+}
