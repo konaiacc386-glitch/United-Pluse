@@ -1,3 +1,4 @@
+
 import React, {useEffect, useState, useCallback} from "react";
 import {
   SafeAreaView, View, Text, ScrollView,
@@ -6,46 +7,76 @@ import {
   RefreshControl
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { WebView } from "react-native-webview";
+import {WebView} from "react-native-webview";
 
-const RED="#DA291C", BG="#101010", CARD="#1B1B1B", MUTED="#A5A5A5";
+const RED="#DA291C";
+const BG="#101010";
+const CARD="#1B1B1B";
+const MUTED="#A5A5A5";
 const KEY="united-pluse-local-news-v2";
-
-const RSS_URL =
-  "https://news.google.com/rss/search?q=Manchester+United&hl=en-GB&gl=GB&ceid=GB:en";
+const RSS_URL="https://news.google.com/rss/search?q=Manchester+United&hl=en-GB&gl=GB&ceid=GB:en";
 
 const categories=[
   "Team News","Transfer News","Match Day",
   "Player Update","Official News"
 ];
 
-const cleanText = (value="") =>
-  value
-    .replace(/<!\[CDATA\[(.*?)\]\]>/gs,"$1")
-    .replace(/<[^>]*>/g," ")
-    .replace(/&amp;/g,"&")
-    .replace(/&quot;/g,'"')
-    .replace(/&#39;/g,"'")
-    .replace(/&lt;/g,"<")
-    .replace(/&gt;/g,">")
-    .replace(/\s+/g," ")
-    .trim();
+const cleanText=(v="")=>v
+  .replace(/<!\[CDATA\[(.*?)\]\]>/gs,"$1")
+  .replace(/<[^>]*>/g," ")
+  .replace(/&amp;/g,"&")
+  .replace(/&quot;/g,'"')
+  .replace(/&#39;/g,"'")
+  .replace(/&lt;/g,"<")
+  .replace(/&gt;/g,">")
+  .replace(/\s+/g," ")
+  .trim();
 
-const getTag = (item, tag) => {
-  const match=item.match(
+const getTag=(item,tag)=>{
+  const m=item.match(
     new RegExp("<"+tag+"[^>]*>([\\s\\S]*?)</"+tag+">","i")
   );
-  return match ? cleanText(match[1]) : "";
+  return m?cleanText(m[1]):"";
 };
 
-const getCategory = title => {
+const getCategory=title=>{
   const t=title.toLowerCase();
-  if(/transfer|signing|deal|loan/.test(t)) return "Transfer News";
-  if(/injury|fitness|player|rashford|bruno|sesko/.test(t)) return "Player Update";
-  if(/match|score|fixture|premier league/.test(t)) return "Match Day";
-  if(/official|club statement/.test(t)) return "Official News";
+  if(/transfer|signing|deal|loan/.test(t))return "Transfer News";
+  if(/injury|fitness|player|rashford|bruno|sesko/.test(t))return "Player Update";
+  if(/match|score|fixture|premier league/.test(t))return "Match Day";
+  if(/official|club statement/.test(t))return "Official News";
   return "Team News";
 };
+
+async function translateToMyanmar(text){
+  if(!text)return "";
+  try{
+    const url=
+      "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=my&dt=t&q="+
+      encodeURIComponent(text);
+
+    const response=await fetch(url);
+    if(!response.ok)throw new Error("Translation unavailable");
+
+    const data=await response.json();
+    return data[0].map(part=>part[0]).join("");
+  }catch(e){
+    return "";
+  }
+}
+
+async function translateArticle(article){
+  const combined=article.title+"\n\n"+(article.summary||"");
+  const translated=await translateToMyanmar(combined);
+  if(!translated)return article;
+
+  const parts=translated.split(/\n\n/);
+  return {
+    ...article,
+    translatedTitle:parts[0]||"",
+    translatedSummary:parts.slice(1).join("\n\n")||translated
+  };
+}
 
 export default function App(){
   const [tab,setTab]=useState("Home");
@@ -56,7 +87,6 @@ export default function App(){
   const [error,setError]=useState("");
   const [lastUpdated,setLastUpdated]=useState("");
   const [selectedArticle,setSelectedArticle]=useState(null);
-
   const [admin,setAdmin]=useState(false);
   const [pin,setPin]=useState("");
   const [category,setCategory]=useState(categories[0]);
@@ -74,7 +104,7 @@ export default function App(){
 
     try{
       const response=await fetch(RSS_URL);
-      if(!response.ok) throw new Error("News service unavailable");
+      if(!response.ok)throw new Error("News unavailable");
 
       const xml=await response.text();
       const items=xml.match(/<item[\s\S]*?<\/item>/g)||[];
@@ -83,27 +113,33 @@ export default function App(){
         const headline=getTag(item,"title");
         const url=getTag(item,"link");
         const date=getTag(item,"pubDate");
-        const sourceName=getTag(item,"source");
-        const description=getTag(item,"description");
 
         return {
           id:url||"rss-"+index,
           category:getCategory(headline),
           title:headline,
-          summary:description||"Open the original article to read the full report.",
-          date:date ? new Date(date).toLocaleString() : "Date unavailable",
-          source:sourceName||"Google News RSS",
+          summary:getTag(item,"description")||"မူရင်းသတင်းကို ဖတ်ရှုပါ။",
+          date:date?new Date(date).toLocaleString():"Date unavailable",
+          source:getTag(item,"source")||"Google News",
           url,
           verified:false
         };
       }).filter(n=>n.title&&n.url);
 
-      if(!parsed.length) throw new Error("No news found");
+      if(!parsed.length)throw new Error("No news");
 
       setNews(parsed);
+
+      // Translate articles into Burmese
+      const translated=[];
+      for(let i=0;i<parsed.length;i++){
+        translated.push(await translateArticle(parsed[i]));
+      }
+      setNews(translated);
       setLastUpdated(new Date().toLocaleString());
+
     }catch(e){
-      setError("သတင်းရယူလို့ မရသေးပါ။ Internet ချိတ်ဆက်မှုကို စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။");
+      setError("သတင်းရယူလို့ မရသေးပါ။ Internet ကို စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။");
     }finally{
       setLoading(false);
     }
@@ -118,16 +154,23 @@ export default function App(){
     fetchNews();
   },[fetchNews]);
 
-  const save=async(items)=>{
+  const save=async items=>{
     setLocalNews(items);
     await AsyncStorage.setItem(KEY,JSON.stringify(items));
   };
 
-  const labels=my
-    ?{home:"ပင်မ",news:"သတင်း",matches:"ပွဲစဉ်",players:"ကစားသမား",club:"အသင်း",admin:"Admin"}
-    :{home:"Home",news:"News",matches:"Matches",players:"Players",club:"Club",admin:"Admin"};
+  const labels={
+    home:"ပင်မ",
+    news:"သတင်း",
+    matches:"ပွဲစဉ်",
+    players:"ကစားသမား",
+    club:"အသင်း",
+    admin:"Admin"
+  };
 
-  const dateNow=()=>new Date().toISOString().slice(0,10);
+  const openArticle=url=>{
+    if(url)setSelectedArticle(url);
+  };
 
   const login=()=>{
     if(pin==="2468"){
@@ -135,7 +178,7 @@ export default function App(){
       setPin("");
       setTab("Admin");
     }else{
-      Alert.alert("Login failed","Demo PIN မှားနေပါတယ်။");
+      Alert.alert("Login failed","PIN မှားနေပါတယ်။");
     }
   };
 
@@ -150,28 +193,30 @@ export default function App(){
 
   const publish=async()=>{
     if(!title.trim()||!summary.trim()){
-      Alert.alert("လိုအပ်နေသည်","ခေါင်းစဉ်နဲ့ သတင်းအကျဉ်း ထည့်ပါ။");
+      Alert.alert("လိုအပ်နေသည်","ခေါင်းစဉ်နဲ့ အကျဉ်းချုပ် ထည့်ပါ။");
       return;
     }
 
-    const item={
+    const article={
       id:editing||String(Date.now()),
       category,
       title:title.trim(),
       summary:summary.trim(),
-      date:dateNow(),
+      date:new Date().toLocaleDateString(),
       source:sourceName.trim()||"Source not specified",
       url:source.trim(),
       verified:false
     };
 
+    const translated=await translateArticle(article);
+
     const next=editing
-      ?localNews.map(n=>n.id===editing?item:n)
-      :[item,...localNews];
+      ?localNews.map(n=>n.id===editing?translated:n)
+      :[translated,...localNews];
 
     await save(next);
     resetForm();
-    Alert.alert("Saved","ဒီဖုန်းထဲမှာ သိမ်းဆည်းပြီးပါပြီ။");
+    Alert.alert("Saved","သတင်းကို သိမ်းပြီးပါပြီ။");
   };
 
   const edit=n=>{
@@ -185,7 +230,7 @@ export default function App(){
   };
 
   const remove=id=>{
-    Alert.alert("Delete news?","သတင်းကို ဖျက်မှာ သေချာပါသလား။",[
+    Alert.alert("Delete news?","ဖျက်မှာ သေချာပါသလား။",[
       {text:"Cancel"},
       {
         text:"Delete",
@@ -195,19 +240,25 @@ export default function App(){
     ]);
   };
 
-  const Card=({children})=><View style={s.card}>{children}</View>;
-
-  const openArticle=url=>{
-    if(url) setSelectedArticle(url);
-  };
-
   const NewsCard=({n})=>(
-    <Card>
+    <View style={s.card}>
       <Text style={s.tag}>
         {n.category.toUpperCase()} • {n.date}
       </Text>
+
+      <Text style={s.burmeseTitle}>
+        {n.translatedTitle||"မြန်မာဘာသာပြန် မရရှိသေးပါ"}
+      </Text>
+
       <Text style={s.cardTitle}>{n.title}</Text>
-      <Text style={s.muted}>{n.summary}</Text>
+
+      <View style={s.translationBox}>
+        <Text style={s.translationLabel}>မြန်မာဘာသာဖြင့် အကျဉ်းချုပ်</Text>
+        <Text style={s.muted}>
+          {n.translatedSummary||"ဘာသာပြန်ရန် မရရှိသေးပါ။"}
+        </Text>
+      </View>
+
       <Text style={s.small}>Source: {n.source}</Text>
       <Text style={s.small}>
         {n.verified?"VERIFIED":"REPORT — CHECK ORIGINAL SOURCE"}
@@ -229,7 +280,7 @@ export default function App(){
           </TouchableOpacity>
         </View>
       ):null}
-    </Card>
+    </View>
   );
 
   const field=(label,value,set,placeholder,multi=false)=>(
@@ -247,7 +298,7 @@ export default function App(){
   );
 
   const page=()=>{
-    if(tab==="Home")return (
+    if(tab==="Home")return(
       <>
         <View style={s.hero}>
           <Text style={s.tag}>MANCHESTER UNITED • EST. 1878</Text>
@@ -262,85 +313,77 @@ export default function App(){
           </TouchableOpacity>
         </View>
 
-        <Text style={s.section}>{my?"နောက်ဆုံးရသတင်း":"LATEST NEWS"}</Text>
+        <Text style={s.section}>နောက်ဆုံးရသတင်း</Text>
         {news.slice(0,5).map(n=><NewsCard key={n.id} n={n}/>)}
-        {loading?<ActivityIndicator color={RED} size="large"/>:null}
+        {loading?<ActivityIndicator color={RED}/>:null}
         {error?<Text style={s.error}>{error}</Text>:null}
       </>
     );
 
-    if(tab==="News")return (
+    if(tab==="News")return(
       <>
         <View style={s.rowBetween}>
-          <Text style={s.section}>
-            {my?"မန်ယူသတင်းများ":"MANCHESTER UNITED NEWS"}
-          </Text>
+          <Text style={s.section}>မန်ယူသတင်းများ</Text>
           <TouchableOpacity onPress={fetchNews}>
             <Text style={s.link}>↻ Refresh</Text>
           </TouchableOpacity>
         </View>
 
-        {lastUpdated?
-          <Text style={s.small}>Updated: {lastUpdated}</Text>:null}
-
+        {lastUpdated?<Text style={s.small}>Updated: {lastUpdated}</Text>:null}
         {loading?<ActivityIndicator color={RED} size="large"/>:null}
         {error?<Text style={s.error}>{error}</Text>:null}
 
         {news.map(n=><NewsCard key={n.id} n={n}/>)}
         {localNews.map(n=><NewsCard key={n.id} n={n}/>)}
-        {!loading&&!news.length&&!localNews.length?
-          <Text style={s.muted}>သတင်းမရှိသေးပါ။</Text>:null}
       </>
     );
 
-    if(tab==="Matches")return (
+    if(tab==="Matches")return(
       <>
-        <Text style={s.section}>{my?"ပွဲစဉ်များ":"MATCH CENTRE"}</Text>
-        <Card>
+        <Text style={s.section}>ပွဲစဉ်များ</Text>
+        <View style={s.card}>
           <Text style={s.cardTitle}>Fixtures & Results</Text>
           <Text style={s.muted}>
-            ပွဲစဉ်နဲ့ Live Score အတွက် ဘောလုံးဒေတာဝန်ဆောင်မှု ချိတ်ဆက်ရန် လိုအပ်ပါသည်။
+            ပွဲစဉ်နဲ့ Live Score ဝန်ဆောင်မှုကို နောက်အဆင့်မှာ ချိတ်ဆက်မယ်။
           </Text>
-        </Card>
+        </View>
       </>
     );
 
-    if(tab==="Players")return (
+    if(tab==="Players")return(
       <>
-        <Text style={s.section}>{my?"ကစားသမား Update":"PLAYER UPDATES"}</Text>
-        <Card>
+        <Text style={s.section}>ကစားသမား Update</Text>
+        <View style={s.card}>
           <Text style={s.cardTitle}>First Team</Text>
-          <Text style={s.muted}>
-            ကစားသမားနဲ့ ဒဏ်ရာသတင်းများကို သတင်းရင်းမြစ်ချိတ်ဆက်ပြီးမှ ဖော်ပြနိုင်ပါမယ်။
-          </Text>
-        </Card>
+          <Text style={s.muted}>ကစားသမားသတင်းများ</Text>
+        </View>
       </>
     );
 
-    if(tab==="Club")return (
+    if(tab==="Club")return(
       <>
         <Text style={s.section}>THE CLUB</Text>
-        <Card>
+        <View style={s.card}>
           <Text style={s.cardTitle}>Manchester United</Text>
           <Text style={s.muted}>Club history • Old Trafford • Legends • Academy</Text>
           <TouchableOpacity onPress={()=>openArticle("https://www.manutd.com")}>
             <Text style={s.link}>manutd.com ↗</Text>
           </TouchableOpacity>
-        </Card>
+        </View>
       </>
     );
 
-    if(tab==="Admin")return (
+    if(tab==="Admin")return(
       <>
         {!admin?(
-          <Card>
+          <View style={s.card}>
             <Text style={s.cardTitle}>Admin Login</Text>
-            <Text style={s.muted}>Prototype only. Demo PIN: 2468</Text>
+            <Text style={s.muted}>Demo PIN: 2468</Text>
             {field("Admin PIN",pin,setPin,"Enter PIN")}
             <TouchableOpacity style={s.button} onPress={login}>
               <Text style={s.buttonText}>Login</Text>
             </TouchableOpacity>
-          </Card>
+          </View>
         ):(
           <>
             <View style={s.rowBetween}>
@@ -349,8 +392,12 @@ export default function App(){
                 <Text style={s.link}>Logout</Text>
               </TouchableOpacity>
             </View>
-            <Card>
-              <Text style={s.cardTitle}>{editing?"Edit article":"Publish a news article"}</Text>
+
+            <View style={s.card}>
+              <Text style={s.cardTitle}>
+                {editing?"Edit article":"Publish a news article"}
+              </Text>
+
               <View style={s.wrap}>
                 {categories.map(c=>(
                   <TouchableOpacity
@@ -362,17 +409,23 @@ export default function App(){
                   </TouchableOpacity>
                 ))}
               </View>
+
               {field("Headline",title,setTitle,"News headline")}
               {field("Summary",summary,setSummary,"Write a short summary",true)}
               {field("Source name",sourceName,setSourceName,"Publisher")}
               {field("Source URL",source,setSource,"https://...")}
+
               <TouchableOpacity style={s.button} onPress={publish}>
-                <Text style={s.buttonText}>{editing?"Save changes":"Publish locally"}</Text>
+                <Text style={s.buttonText}>
+                  {editing?"Save changes":"Publish locally"}
+                </Text>
               </TouchableOpacity>
+
               <TouchableOpacity onPress={resetForm} style={{padding:12,alignItems:"center"}}>
                 <Text style={s.muted}>Clear form</Text>
               </TouchableOpacity>
-            </Card>
+            </View>
+
             <Text style={s.section}>MANAGE LOCAL ARTICLES ({localNews.length})</Text>
             {localNews.map(n=><NewsCard key={n.id} n={n}/>)}
           </>
@@ -386,25 +439,30 @@ export default function App(){
     ["Players","♟"],["Club","🏟"],["Admin","⚙"]
   ];
 
-  return (
+  return(
     <SafeAreaView style={s.safe}>
       <StatusBar barStyle="light-content" backgroundColor={BG}/>
+
       <View style={s.header}>
         <View>
-          <Text style={s.brand}>UNITED <Text style={{color:RED}}>PLUSE</Text></Text>
+          <Text style={s.brand}>
+            UNITED <Text style={{color:RED}}>PLUSE</Text>
+          </Text>
           <Text style={s.small}>THE REDS. ONE HOME.</Text>
         </View>
         <TouchableOpacity onPress={()=>setLang(my?"en":"my")} style={s.lang}>
-          <Text style={{color:"white",fontWeight:"700"}}>{my?"မြန်မာ":"EN"}</Text>
+          <Text style={{color:"white",fontWeight:"700"}}>
+            {my?"မြန်မာ":"EN"}
+          </Text>
         </TouchableOpacity>
       </View>
 
-      {selectedArticle ? (
+      {selectedArticle?(
         <View style={{flex:1}}>
           <View style={s.articleBar}>
             <TouchableOpacity
               onPress={()=>setSelectedArticle(null)}
-              style={{paddingVertical:12,paddingHorizontal:16}}
+              style={{padding:12}}
             >
               <Text style={s.link}>← BACK TO UNITED PLUSE</Text>
             </TouchableOpacity>
@@ -425,11 +483,11 @@ export default function App(){
             )}
             onError={()=>Alert.alert(
               "Page error",
-              "ဒီသတင်းစာမျက်နှာကို ဖွင့်မရပါ။ Back နှိပ်ပြီး နောက်တစ်ခု စမ်းကြည့်ပါ။"
+              "ဒီစာမျက်နှာကို ဖွင့်မရပါ။"
             )}
           />
         </View>
-      ) : (
+      ):(
         <>
           <ScrollView
             contentContainerStyle={s.content}
@@ -452,11 +510,10 @@ export default function App(){
                 onPress={()=>setTab(id)}
                 style={s.navItem}
               >
-                <Text style={{fontSize:18,color:tab===id?RED:MUTED}}>{ico}</Text>
-                <Text
-                  numberOfLines={1}
-                  style={{fontSize:8,color:tab===id?"white":MUTED}}
-                >
+                <Text style={{fontSize:18,color:tab===id?RED:MUTED}}>
+                  {ico}
+                </Text>
+                <Text style={{fontSize:8,color:tab===id?"white":MUTED}}>
                   {labels[id.toLowerCase()]||id}
                 </Text>
               </TouchableOpacity>
@@ -471,8 +528,9 @@ export default function App(){
 const s=StyleSheet.create({
   safe:{flex:1,backgroundColor:BG},
   header:{
-    height:66,paddingHorizontal:16,flexDirection:"row",
-    alignItems:"center",justifyContent:"space-between",
+    height:66,paddingHorizontal:16,
+    flexDirection:"row",alignItems:"center",
+    justifyContent:"space-between",
     borderBottomWidth:1,borderBottomColor:"#292929"
   },
   brand:{color:"white",fontSize:22,fontWeight:"900",letterSpacing:1},
@@ -499,7 +557,21 @@ const s=StyleSheet.create({
     backgroundColor:CARD,borderColor:"#303030",
     borderWidth:1,borderRadius:14,padding:15,marginBottom:13
   },
-  cardTitle:{color:"white",fontSize:17,fontWeight:"800",marginBottom:8},
+  cardTitle:{
+    color:"white",fontSize:15,fontWeight:"800",marginBottom:8
+  },
+  burmeseTitle:{
+    color:"white",fontSize:18,fontWeight:"900",
+    lineHeight:27,marginBottom:10
+  },
+  translationBox:{
+    backgroundColor:"#111",borderRadius:9,
+    padding:11,marginBottom:12
+  },
+  translationLabel:{
+    color:"#FF8177",fontSize:10,fontWeight:"900",
+    marginBottom:7
+  },
   muted:{color:"#B5B5B5",fontSize:12,lineHeight:19},
   footer:{color:"#666",fontSize:9,textAlign:"center",marginTop:10},
   nav:{
