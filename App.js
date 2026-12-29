@@ -14,7 +14,7 @@ const CARD="#1B1B1B";
 const MUTED="#A5A5A5";
 const KEY="united-pluse-local-news-v2";
 const RSS_URL="https://news.google.com/rss/search?q=Manchester+United&hl=en-GB&gl=GB&ceid=GB:en";
-const MATCH_URL="https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?limit=100";
+const MATCH_URL="https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/360/schedule";
 
 const categories=[
   "Team News","Transfer News","Match Day",
