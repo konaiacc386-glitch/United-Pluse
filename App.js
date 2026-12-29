@@ -27,7 +27,7 @@ const RSS_URL =
   "https://news.google.com/rss/search?q=Manchester+United&hl=en-GB&gl=GB&ceid=GB:en";
 
 const MATCH_URL =
-  "https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/360/schedule?fixture=true";
+  "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams/360/schedule?season=2026";
 
 const categories = [
   "Team News",
@@ -144,6 +144,7 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState("");
 
   const [selectedArticle, setSelectedArticle] = useState(null);
+  const [selectedMatch, setSelectedMatch] = useState(null);
 
   const [admin, setAdmin] = useState(false);
   const [pin, setPin] = useState("");
@@ -158,6 +159,7 @@ export default function App() {
   const [matchLoading, setMatchLoading] = useState(false);
   const [matchError, setMatchError] = useState("");
   const [matchUpdated, setMatchUpdated] = useState("");
+  const [matchFilter, setMatchFilter] = useState("upcoming");
 
   const my = lang === "my";
 
@@ -223,6 +225,7 @@ export default function App() {
     }
   }, []);
 
+  // ပွဲစဉ်အချက်အလက် ရယူခြင်း
   const fetchMatches = useCallback(async () => {
     setMatchLoading(true);
     setMatchError("");
@@ -236,29 +239,39 @@ export default function App() {
 
       const data = await response.json();
 
-      const events = Array.isArray(data?.events)
+      const rawEvents = Array.isArray(data?.events)
         ? data.events
-        : [];
+        : Array.isArray(data?.schedule)
+          ? data.schedule
+          : [];
 
-      const unitedGames = events
-        .filter(event => {
-          const competitors =
-            event?.competitions?.[0]?.competitors || [];
+      const now = Date.now();
 
-          return competitors.some(team => {
-            const teamName =
+      const unitedGames = rawEvents
+        .map(event => {
+          const competition =
+            event?.competitions?.[0] ||
+            event?.competitions?.items?.[0] ||
+            {};
+
+          const teams = Array.isArray(competition?.competitors)
+            ? competition.competitors
+            : Array.isArray(event?.competitors)
+              ? event.competitors
+              : [];
+
+          const isUnited = teams.some(team => {
+            const name =
               team?.team?.displayName ||
               team?.team?.name ||
+              team?.displayName ||
+              team?.name ||
               "";
 
-            return teamName.toLowerCase().includes("manchester united");
+            return name.toLowerCase().includes("manchester united");
           });
-        })
-        .map(event => {
-          const competition = event?.competitions?.[0] || {};
-          const teams = Array.isArray(competition.competitors)
-            ? competition.competitors
-            : [];
+
+          if (!isUnited) return null;
 
           const home =
             teams.find(team => team?.homeAway === "home") ||
@@ -270,13 +283,34 @@ export default function App() {
             teams[1] ||
             {};
 
-          const status = event?.status?.type || {};
+          const status = event?.status?.type ||
+            competition?.status?.type ||
+            {};
+
+          const eventDate = event?.date || competition?.date || "";
+
+          const eventTime = eventDate
+            ? new Date(eventDate).getTime()
+            : 0;
+
+          const state =
+            status?.state ||
+            (eventTime && eventTime < now ? "post" : "pre");
+
+          const detailLink = Array.isArray(event?.links)
+            ? event.links.find(link =>
+                String(link?.href || "").includes("espn.com")
+              )?.href
+            : "";
 
           return {
-            id: String(event?.id || Math.random()),
-            date: event?.date || "",
-            status: status.shortDetail || status.description || "Scheduled",
-            state: status.state || "pre",
+            id: String(event?.id || competition?.id || eventDate),
+            date: eventDate,
+            state,
+            status:
+              status?.shortDetail ||
+              status?.description ||
+              (state === "post" ? "Full Time" : "Scheduled"),
             homeName:
               home?.team?.displayName ||
               home?.team?.name ||
@@ -291,12 +325,13 @@ export default function App() {
               event?.season?.name ||
               competition?.name ||
               "Football",
-            url: event?.links?.[0]?.href || ""
+            url: detailLink
           };
-        });
+        })
+        .filter(Boolean);
 
       unitedGames.sort((a, b) => {
-        return new Date(a.date).getTime() - new Date(b.date).getTime();
+        return new Date(b.date).getTime() - new Date(a.date).getTime();
       });
 
       setMatches(unitedGames);
@@ -304,599 +339,507 @@ export default function App() {
 
       if (!unitedGames.length) {
         setMatchError(
-          "မန်ယူပွဲစဉ် မတွေ့သေးပါ။ နောက်မှ ပြန်စစ်ကြည့်ပါ။"
+          "ပွဲစဉ် မတွေ့သေးပါ။ နောက်မှ Refresh ပြန်လုပ်ကြည့်ပါ။"
         );
       }
     } catch (error) {
       setMatchError(
-        "ပွဲစဉ်အချက်အလက် မရသေးပါ။ Internet စစ်ပြီး Refresh ပြန်နှိပ်ပါ။"
+        "ပွဲစဉ်အချက်အလက် မရသေးပါ။ Internet စစ်ပြီး ပြန်ကြိုးစားပါ။"
       );
     } finally {
       setMatchLoading(false);
     }
   }, []);
     useEffect(() => {
-    let active = true;
-
-    const loadLocalNews = async () => {
-      try {
-        const saved = await AsyncStorage.getItem(KEY);
-        if (active && saved) {
-          const parsed = JSON.parse(saved);
-          setLocalNews(Array.isArray(parsed) ? parsed : []);
-        }
-      } catch (error) {
-        console.log("Local news error:", error);
-      }
-    };
-
     loadLocalNews();
     fetchNews();
     fetchMatches();
-
-    return () => {
-      active = false;
-    };
   }, [fetchNews, fetchMatches]);
 
-  const saveLocalNews = async (items) => {
-    try {
-      await AsyncStorage.setItem(KEY, JSON.stringify(items));
-      setLocalNews(items);
-    } catch (error) {
-      Alert.alert("Error", "သိမ်းဆည်းလို့ မရပါ။");
-    }
+  const upcomingMatches = matches.filter(
+    item => item.state !== "post"
+  );
+
+  const pastMatches = matches.filter(
+    item => item.state === "post"
+  );
+
+  const openMatch = item => {
+    setSelectedMatch(item);
   };
 
-  const openArticle = (article) => {
-    if (article && article.url) {
-      setSelectedArticle(article);
-    }
+  const matchUrl = selectedMatch
+    ? selectedMatch.url ||
+      `https://www.espn.com/soccer/match/_/gameId/${selectedMatch.id}`
+    : "";
+
+  const formatMatchDate = date => {
+    if (!date) return "ရက်စွဲ မသိရသေးပါ";
+    return new Date(date).toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
   };
 
-  const loginAdmin = () => {
-    if (pin === "2468") {
-      setAdmin(true);
-      setPin("");
-    } else {
-      Alert.alert("မှားနေပါတယ်", "Admin PIN ပြန်စစ်ပါ။");
-    }
-  };
-
-  const publishNews = async () => {
-    if (!title.trim() || !summary.trim()) {
-      Alert.alert("လိုအပ်နေပါတယ်", "သတင်းခေါင်းစဉ်နဲ့ အကြောင်းအရာ ဖြည့်ပါ။");
-      return;
-    }
-
-    const item = {
-      id: editing || String(Date.now()),
-      title: title.trim(),
-      translatedTitle: title.trim(),
-      summary: summary.trim(),
-      translatedSummary: summary.trim(),
-      category,
-      source: source.trim() || "Admin",
-      sourceName: sourceName.trim() || "United Pluse",
-      url: source.trim().startsWith("http") ? source.trim() : "",
-      date: new Date().toLocaleString(),
-      verified: false
-    };
-
-    let updated;
-
-    if (editing) {
-      updated = localNews.map(x =>
-        x.id === editing ? item : x
-      );
-    } else {
-      updated = [item, ...localNews];
-    }
-
-    await saveLocalNews(updated);
-
-    setTitle("");
-    setSummary("");
-    setSource("");
-    setSourceName("");
-    setEditing(null);
-
-    Alert.alert("အောင်မြင်ပါပြီ", "သတင်းသိမ်းပြီးပါပြီ။");
-  };
-
-  const deleteNews = (id) => {
-    Alert.alert(
-      "ဖျက်မလား",
-      "ဒီသတင်းကို ဖျက်မှာ သေချာပါသလား။",
-      [
-        {text: "မဖျက်ပါ", style: "cancel"},
-        {
-          text: "ဖျက်မယ်",
-          style: "destructive",
-          onPress: () => {
-            saveLocalNews(localNews.filter(x => x.id !== id));
-          }
-        }
-      ]
-    );
-  };
-
-  const formatDate = (value) => {
-    if (!value) return "ရက်စွဲ မသိရသေးပါ";
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) return String(value);
-
-    return date.toLocaleString();
-  };
-
-  const NewsCard = ({item}) => (
+  const MatchCard = ({item}) => (
     <TouchableOpacity
-      style={styles.card}
-      onPress={() => openArticle(item)}
+      style={styles.matchCard}
+      onPress={() => openMatch(item)}
       activeOpacity={0.8}
     >
-      <Text style={styles.category}>{item.category || "Team News"}</Text>
-
-      <Text style={styles.newsTitle}>
-        {my
-          ? item.translatedTitle || item.title
-          : item.title}
+      <Text style={styles.matchDate}>
+        {formatMatchDate(item.date)}
       </Text>
 
-      <Text style={styles.englishTitle}>
-        {item.title || ""}
-      </Text>
+      <View style={styles.matchTeams}>
+        <View style={styles.teamSide}>
+          <Text style={styles.teamName}>
+            {item.homeName}
+          </Text>
+        </View>
 
-      <Text style={styles.description}>
-        {my
-          ? item.translatedSummary || item.summary
-          : item.summary}
-      </Text>
+        <View style={styles.scoreBox}>
+          <Text style={styles.scoreText}>
+            {item.homeScore} - {item.awayScore}
+          </Text>
+          <Text style={styles.matchStatus}>
+            {item.status}
+          </Text>
+        </View>
 
-      <Text style={styles.small}>
-        {item.sourceName || item.source || "News"} • {item.date || ""}
-      </Text>
+        <View style={styles.teamSide}>
+          <Text style={styles.teamName}>
+            {item.awayName}
+          </Text>
+        </View>
+      </View>
 
-      <Text style={styles.readMore}>သတင်းဖတ်ရန် ›</Text>
+      <Text style={styles.matchTap}>
+        ပွဲအသေးစိတ် ကြည့်ရန် ›
+      </Text>
     </TouchableOpacity>
   );
 
-  const MatchCard = ({item}) => (
-    <View style={styles.card}>
-      <Text style={styles.category}>
-        {item.competition || "Football"}
+  const NewsCard = ({item}) => (
+    <TouchableOpacity
+      style={styles.newsCard}
+      onPress={() => setSelectedNews(item)}
+      activeOpacity={0.8}
+    >
+      <Text style={styles.newsTitle}>
+        {item.title}
       </Text>
 
-      <Text style={styles.small}>
-        {formatDate(item.date)}
+      <Text style={styles.newsSummary}>
+        {item.summary || item.description || ""}
       </Text>
 
-      <View style={styles.matchRow}>
-        <Text style={styles.teamName}>
-          {item.homeName}
-        </Text>
-
-        <Text style={styles.score}>
-          {item.homeScore} - {item.awayScore}
-        </Text>
-
-        <Text style={styles.teamName}>
-          {item.awayName}
-        </Text>
-      </View>
-
-      <Text style={styles.status}>
-        {item.status || "Scheduled"}
+      <Text style={styles.newsSource}>
+        {item.source || "Manchester United News"}
       </Text>
-
-      {item.url ? (
-        <TouchableOpacity
-          onPress={() => Linking.openURL(item.url).catch(() => {})}
-        >
-          <Text style={styles.readMore}>ပွဲအသေးစိတ် ›</Text>
-        </TouchableOpacity>
-      ) : null}
-    </View>
+    </TouchableOpacity>
   );
 
-  const allNews = [...localNews, ...news];
-
-  const page = () => {
-    if (selectedArticle) {
-      return (
-        <View style={{flex: 1, backgroundColor: BG}}>
+  if (selectedMatch) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.detailHeader}>
           <TouchableOpacity
+            onPress={() => setSelectedMatch(null)}
             style={styles.backButton}
-            onPress={() => setSelectedArticle(null)}
           >
             <Text style={styles.backText}>‹ နောက်သို့</Text>
           </TouchableOpacity>
 
-          <WebView
-            source={{uri: selectedArticle.url}}
-            style={{flex: 1, backgroundColor: BG}}
-            javaScriptEnabled
-            domStorageEnabled
-            startInLoadingState
-            renderLoading={() => (
-              <ActivityIndicator color={RED} size="large" />
-            )}
-          />
+          <Text style={styles.detailTitle}>
+            ပွဲအသေးစိတ်
+          </Text>
         </View>
-      );
-    }
 
-    if (tab === "Home") {
-      return (
-        <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.hero}>
-            <Text style={styles.heroTitle}>MANCHESTER UNITED</Text>
-            <Text style={styles.heroSubtitle}>UNITED PLUSE</Text>
-            <Text style={styles.heroText}>
-              သရဲနီတို့ရဲ့ အိမ်
+        <WebView
+          source={{uri: matchUrl}}
+          style={styles.webView}
+          startInLoadingState={true}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (selectedNews) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.detailHeader}>
+          <TouchableOpacity
+            onPress={() => setSelectedNews(null)}
+            style={styles.backButton}
+          >
+            <Text style={styles.backText}>‹ နောက်သို့</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.detailTitle}>
+            သတင်းဖတ်ရန်
+          </Text>
+        </View>
+
+        <WebView
+          source={{
+            uri: selectedNews.url ||
+              selectedNews.link ||
+              "https://www.manutd.com/"
+          }}
+          style={styles.webView}
+          startInLoadingState={true}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar
+        backgroundColor={BG}
+        barStyle="light-content"
+      />
+
+      <View style={styles.header}>
+        <Text style={styles.logoText}>UNITED PLUSE</Text>
+        <Text style={styles.headerSub}>
+          Manchester United Fan App
+        </Text>
+      </View>
+
+      <ScrollView style={styles.content}>
+        {activeTab === "Home" && (
+          <View>
+            <Text style={styles.sectionTitle}>
+              Manchester United
             </Text>
+
+            <Text style={styles.welcomeText}>
+              မန်ယူပရိသတ်များအားလုံး ကြိုဆိုပါတယ် ❤️
+            </Text>
+
+            <TouchableOpacity
+              style={styles.homeCard}
+              onPress={() => setActiveTab("News")}
+            >
+              <Text style={styles.homeCardTitle}>
+                နောက်ဆုံး မန်ယူသတင်းများ
+              </Text>
+              <Text style={styles.homeCardSub}>
+                သတင်းအသစ်များ ဖတ်ရှုရန် ›
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.homeCard}
+              onPress={() => setActiveTab("Matches")}
+            >
+              <Text style={styles.homeCardTitle}>
+                ပွဲစဉ်နှင့် ရလဒ်များ
+              </Text>
+              <Text style={styles.homeCardSub}>
+                ပွဲစဉ်များ ကြည့်ရန် ›
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.homeCard}
+              onPress={() => setActiveTab("Players")}
+            >
+              <Text style={styles.homeCardTitle}>
+                ကစားသမားများ
+              </Text>
+              <Text style={styles.homeCardSub}>
+                ကစားသမားစာရင်း ›
+              </Text>
+            </TouchableOpacity>
           </View>
+        )}
 
-          <Text style={styles.heading}>မန်ယူသတင်းများ</Text>
-
-          <TouchableOpacity
-            style={styles.mainButton}
-            onPress={() => setTab("News")}
-          >
-            <Text style={styles.buttonText}>သတင်းများ ဖတ်ရန်</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.mainButton}
-            onPress={() => {
-              setTab("Matches");
-              fetchMatches();
-            }}
-          >
-            <Text style={styles.buttonText}>ပွဲစဉ်များ ကြည့်ရန်</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.mainButton}
-            onPress={() => setTab("Players")}
-          >
-            <Text style={styles.buttonText}>ကစားသမားများ</Text>
-          </TouchableOpacity>
-
-          <Text style={styles.heading}>နောက်ဆုံးသတင်း</Text>
-
-          {allNews.slice(0, 4).map(item => (
-            <NewsCard key={item.id} item={item} />
-          ))}
-        </ScrollView>
-      );
-    }
-
-    if (tab === "News") {
-      return (
-        <ScrollView
-          contentContainerStyle={styles.content}
-          refreshControl={
-            <RefreshControl
-              refreshing={loading}
-              onRefresh={fetchNews}
-              tintColor={RED}
-            />
-          }
-        >
-          <Text style={styles.heading}>မန်ယူသတင်းများ</Text>
-
-          <TouchableOpacity
-            style={styles.languageButton}
-            onPress={() => setLang(my ? "en" : "my")}
-          >
-            <Text style={styles.buttonText}>
-              {my ? "English ဖတ်ရန်" : "မြန်မာဘာသာ ဖတ်ရန်"}
+        {activeTab === "News" && (
+          <View>
+            <Text style={styles.sectionTitle}>
+              မန်ယူသတင်းများ
             </Text>
-          </TouchableOpacity>
 
-          {loading && news.length === 0 ? (
-            <ActivityIndicator color={RED} size="large" />
-          ) : null}
+            <TouchableOpacity
+              style={styles.refreshButton}
+              onPress={fetchNews}
+            >
+              <Text style={styles.refreshText}>
+                သတင်း Refresh ပြုလုပ်ရန်
+              </Text>
+            </TouchableOpacity>
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-
-          <Text style={styles.small}>
-            နောက်ဆုံးပြင်ဆင်ချိန် - {lastUpdated}
-          </Text>
-
-          {localNews.map(item => (
-            <NewsCard key={item.id} item={item} />
-          ))}
-
-          {news.map(item => (
-            <NewsCard key={item.id} item={item} />
-          ))}
-
-          {!loading && allNews.length === 0 ? (
-            <Text style={styles.description}>
-              သတင်းမရှိသေးပါ။
-            </Text>
-          ) : null}
-        </ScrollView>
-      );
-    }
-
-    if (tab === "Matches") {
-      return (
-        <ScrollView
-          contentContainerStyle={styles.content}
-          refreshControl={
-            <RefreshControl
-              refreshing={matchLoading}
-              onRefresh={fetchMatches}
-              tintColor={RED}
-            />
-          }
-        >
-          <Text style={styles.heading}>မန်ယူပွဲစဉ်များ</Text>
-
-          <TouchableOpacity
-            style={styles.mainButton}
-            onPress={fetchMatches}
-            disabled={matchLoading}
-          >
-            <Text style={styles.buttonText}>
-              {matchLoading ? "စစ်ဆေးနေသည်..." : "ပွဲစဉ် Refresh"}
-            </Text>
-          </TouchableOpacity>
-
-          {matchLoading ? (
-            <ActivityIndicator color={RED} size="large" />
-          ) : null}
-
-          {matchError ? (
-            <Text style={styles.error}>{matchError}</Text>
-          ) : null}
-
-          <Text style={styles.small}>
-            နောက်ဆုံးစစ်ဆေးချိန် - {matchUpdated}
-          </Text>
-
-          {matches.map(item => (
-            <MatchCard key={item.id} item={item} />
-          ))}
-
-          {!matchLoading && matches.length === 0 ? (
-            <Text style={styles.description}>
-              ပွဲစဉ်အချက်အလက် မရသေးပါ။ Refresh ပြန်နှိပ်ပါ။
-            </Text>
-          ) : null}
-
-          <TouchableOpacity
-            style={styles.mainButton}
-            onPress={() =>
-              Linking.openURL(
-                "https://www.youtube.com/@ManchesterUnited"
-              ).catch(() => {})
-            }
-          >
-            <Text style={styles.buttonText}>
-              မန်ယူ Official YouTube
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      );
-    }
-
-    if (tab === "Players") {
-      return (
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.heading}>ကစားသမားများ</Text>
-          <Text style={styles.description}>
-            ကစားသမားစာရင်းကို နောက်ထပ်အဆင့်တွင် ထည့်သွင်းပေးမည်။
-          </Text>
-        </ScrollView>
-      );
-    }
-
-    if (tab === "Club") {
-      return (
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.heading}>Manchester United</Text>
-          <Text style={styles.description}>
-            မန်ချက်စတာယူနိုက်တက် ဘောလုံးအသင်း၏ သတင်းနှင့်
-            ပွဲစဉ်များကို United Pluse မှာ စုစည်းကြည့်ရှုနိုင်ပါသည်။
-          </Text>
-
-          <TouchableOpacity
-            style={styles.mainButton}
-            onPress={() =>
-              Linking.openURL("https://www.manutd.com").catch(() => {})
-            }
-          >
-            <Text style={styles.buttonText}>Official Website</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      );
-    }
-
-    if (tab === "Admin") {
-      return (
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.heading}>Admin Panel</Text>
-
-          {!admin ? (
-            <>
-              <Text style={styles.description}>Admin PIN ထည့်ပါ</Text>
-
-              <TextInput
-                style={styles.input}
-                value={pin}
-                onChangeText={setPin}
-                placeholder="PIN"
-                placeholderTextColor={MUTED}
-                keyboardType="number-pad"
-                secureTextEntry
+            {newsLoading && (
+              <ActivityIndicator
+                color={RED}
+                size="large"
               />
+            )}
 
+            {newsError !== "" && (
+              <Text style={styles.errorText}>
+                {newsError}
+              </Text>
+            )}
+
+            {news.map((item, index) => (
+              <NewsCard
+                key={item.id || index}
+                item={item}
+              />
+            ))}
+
+            {localNews.map((item, index) => (
+              <NewsCard
+                key={`local-${item.id || index}`}
+                item={item}
+              />
+            ))}
+          </View>
+        )}
+
+        {activeTab === "Matches" && (
+          <View>
+            <Text style={styles.sectionTitle}>
+              ပွဲစဉ်နှင့် ရလဒ်များ
+            </Text>
+
+            <TouchableOpacity
+              style={styles.refreshButton}
+              onPress={fetchMatches}
+            >
+              <Text style={styles.refreshText}>
+                ပွဲစဉ် Refresh ပြုလုပ်ရန်
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.updatedText}>
+              နောက်ဆုံး ပြင်ဆင်ချိန် - {matchUpdated}
+            </Text>
+
+            <View style={styles.filterRow}>
               <TouchableOpacity
-                style={styles.mainButton}
-                onPress={loginAdmin}
+                style={[
+                  styles.filterButton,
+                  matchFilter === "upcoming" &&
+                    styles.filterActive
+                ]}
+                onPress={() => setMatchFilter("upcoming")}
               >
-                <Text style={styles.buttonText}>Login</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <Text style={styles.description}>သတင်းအသစ်တင်ရန်</Text>
-
-              <TextInput
-                style={styles.input}
-                value={title}
-                onChangeText={setTitle}
-                placeholder="သတင်းခေါင်းစဉ်"
-                placeholderTextColor={MUTED}
-              />
-
-              <TextInput
-                style={[styles.input, styles.textArea]}
-                value={summary}
-                onChangeText={setSummary}
-                placeholder="သတင်းအကြောင်းအရာ"
-                placeholderTextColor={MUTED}
-                multiline
-              />
-
-              <TextInput
-                style={styles.input}
-                value={source}
-                onChangeText={setSource}
-                placeholder="သတင်း Link (ရှိလျှင်)"
-                placeholderTextColor={MUTED}
-                autoCapitalize="none"
-              />
-
-              <TextInput
-                style={styles.input}
-                value={sourceName}
-                onChangeText={setSourceName}
-                placeholder="သတင်းဌာနအမည်"
-                placeholderTextColor={MUTED}
-              />
-
-              <ScrollView horizontal>
-                {categories.map(item => (
-                  <TouchableOpacity
-                    key={item}
-                    style={[
-                      styles.categoryButton,
-                      category === item && {backgroundColor: RED}
-                    ]}
-                    onPress={() => setCategory(item)}
-                  >
-                    <Text style={styles.buttonText}>{item}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              <TouchableOpacity
-                style={styles.mainButton}
-                onPress={publishNews}
-              >
-                <Text style={styles.buttonText}>
-                  {editing ? "ပြင်ဆင်သိမ်းရန်" : "သတင်းတင်ရန်"}
+                <Text style={styles.filterText}>
+                  ရှေ့လာမည့်ပွဲ
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.mainButton}
-                onPress={() => {
-                  setAdmin(false);
-                  setEditing(null);
-                }}
-              >
-                <Text style={styles.buttonText}>Logout</Text>
-              </TouchableOpacity>
-
-              <Text style={styles.heading}>တင်ထားသောသတင်းများ</Text>
-
-              {localNews.map(item => (
-                <View key={item.id} style={styles.card}>
-                  <Text style={styles.newsTitle}>{item.title}</Text>
-
-                  <TouchableOpacity
-                    onPress={() => {
-                      setEditing(item.id);
-                      setTitle(item.title || "");
-                      setSummary(item.summary || "");
-                      setSource(item.url || "");
-                      setSourceName(item.sourceName || "");
-                      setCategory(item.category || categories[0]);
-                    }}
-                  >
-                    <Text style={styles.readMore}>ပြင်ဆင်ရန်</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    onPress={() => deleteNews(item.id)}
-                  >
-                    <Text style={styles.deleteText}>ဖျက်ရန်</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </>
-          )}
-        </ScrollView>
-      );
-    }
-
-    return null;
-  };
-
-  const nav = ["Home", "News", "Matches", "Players", "Club", "Admin"];
-
-  return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar backgroundColor={BG} barStyle="light-content" />
-
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>UNITED PLUSE</Text>
-        <Text style={styles.headerSub}>MANCHESTER UNITED FANS</Text>
-      </View>
-
-      <View style={{flex: 1}}>
-        {page()}
-      </View>
-
-      {!selectedArticle ? (
-        <View style={styles.bottomNav}>
-          {nav.map(name => (
-            <TouchableOpacity
-              key={name}
-              style={[
-                styles.navItem,
-                tab === name && styles.activeNav
-              ]}
-              onPress={() => {
-                setTab(name);
-                if (name === "Matches") fetchMatches();
-                if (name === "News") fetchNews();
-              }}
-            >
-              <Text
                 style={[
-                  styles.navText,
-                  tab === name && styles.activeNavText
+                  styles.filterButton,
+                  matchFilter === "past" &&
+                    styles.filterActive
                 ]}
+                onPress={() => setMatchFilter("past")}
               >
-                {name === "Home" ? "ပင်မ" :
-                 name === "News" ? "သတင်း" :
-                 name === "Matches" ? "ပွဲစဉ်" :
-                 name === "Players" ? "ကစားသမား" :
-                 name === "Club" ? "အသင်း" : "Admin"}
+                <Text style={styles.filterText}>
+                  ပြီးခဲ့သည့်ပွဲ
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {matchLoading && (
+              <ActivityIndicator
+                color={RED}
+                size="large"
+              />
+            )}
+
+            {matchError !== "" && (
+              <Text style={styles.errorText}>
+                {matchError}
+              </Text>
+            )}
+
+            {matchFilter === "upcoming" &&
+              upcomingMatches.map(item => (
+                <MatchCard
+                  key={item.id}
+                  item={item}
+                />
+              ))}
+
+            {matchFilter === "past" &&
+              pastMatches.map(item => (
+                <MatchCard
+                  key={item.id}
+                  item={item}
+                />
+              ))}
+
+            {!matchLoading &&
+              matchFilter === "upcoming" &&
+              upcomingMatches.length === 0 && (
+                <Text style={styles.emptyText}>
+                  ရှေ့လာမည့်ပွဲ မတွေ့သေးပါ။
+                </Text>
+              )}
+
+            {!matchLoading &&
+              matchFilter === "past" &&
+              pastMatches.length === 0 && (
+                <Text style={styles.emptyText}>
+                  ပြီးခဲ့သည့်ပွဲ မတွေ့သေးပါ။
+                </Text>
+              )}
+          </View>
+        )}
+
+        {activeTab === "Players" && (
+          <View>
+            <Text style={styles.sectionTitle}>
+              ကစားသမားများ
+            </Text>
+            <Text style={styles.emptyText}>
+              ကစားသမားစာရင်းကို မကြာမီ ထည့်သွင်းပေးပါမယ်။
+            </Text>
+          </View>
+        )}
+
+        {activeTab === "Club" && (
+          <View>
+            <Text style={styles.sectionTitle}>
+              Manchester United
+            </Text>
+            <Text style={styles.welcomeText}>
+              Official Website
+            </Text>
+            <TouchableOpacity
+              style={styles.homeCard}
+              onPress={() =>
+                setSelectedNews({
+                  url: "https://www.manutd.com/"
+                })
+              }
+            >
+              <Text style={styles.homeCardTitle}>
+                မန်ယူတရားဝင်ဝက်ဘ်ဆိုက်
               </Text>
             </TouchableOpacity>
-          ))}
-        </View>
-      ) : null}
+          </View>
+        )}
+
+        {activeTab === "Admin" && (
+          <View>
+            <Text style={styles.sectionTitle}>
+              Admin Panel
+            </Text>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Admin PIN"
+              placeholderTextColor="#888"
+              secureTextEntry
+              value={adminPin}
+              onChangeText={setAdminPin}
+            />
+
+            <TouchableOpacity
+              style={styles.refreshButton}
+              onPress={checkAdmin}
+            >
+              <Text style={styles.refreshText}>
+                ဝင်ရောက်ရန်
+              </Text>
+            </TouchableOpacity>
+
+            {adminAllowed && (
+              <View>
+                <TextInput
+                  style={styles.input}
+                  placeholder="သတင်းခေါင်းစဉ်"
+                  placeholderTextColor="#888"
+                  value={newTitle}
+                  onChangeText={setNewTitle}
+                />
+
+                <TextInput
+                  style={[styles.input, styles.multiline]}
+                  placeholder="သတင်းအကြောင်းအရာ"
+                  placeholderTextColor="#888"
+                  multiline
+                  value={newSummary}
+                  onChangeText={setNewSummary}
+                />
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="သတင်း Link"
+                  placeholderTextColor="#888"
+                  value={newUrl}
+                  onChangeText={setNewUrl}
+                />
+
+                <TouchableOpacity
+                  style={styles.refreshButton}
+                  onPress={addLocalNews}
+                >
+                  <Text style={styles.refreshText}>
+                    သတင်းတင်ရန်
+                  </Text>
+                </TouchableOpacity>
+
+                {localNews.map((item, index) => (
+                  <View
+                    key={item.id || index}
+                    style={styles.newsCard}
+                  >
+                    <Text style={styles.newsTitle}>
+                      {item.title}
+                    </Text>
+
+                    <TouchableOpacity
+                      onPress={() => deleteLocalNews(item.id)}
+                    >
+                      <Text style={styles.deleteText}>
+                        ဖျက်ရန်
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+      </ScrollView>
+
+      <View style={styles.bottomNav}>
+        {["Home", "News", "Matches", "Players", "Club", "Admin"].map(tab => (
+          <TouchableOpacity
+            key={tab}
+            style={[
+              styles.navItem,
+              activeTab === tab && styles.navActive
+            ]}
+            onPress={() => setActiveTab(tab)}
+          >
+            <Text style={styles.navText}>
+              {tab === "Home" ? "ပင်မ" :
+               tab === "News" ? "သတင်း" :
+               tab === "Matches" ? "ပွဲစဉ်" :
+               tab === "Players" ? "ကစားသမား" :
+               tab === "Club" ? "အသင်း" : "Admin"}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
     </SafeAreaView>
   );
 }
@@ -907,197 +850,214 @@ const styles = StyleSheet.create({
     backgroundColor: BG
   },
   header: {
-    padding: 15,
-    backgroundColor: "#181818",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: "#333"
+    padding: 18,
+    backgroundColor: CARD,
+    alignItems: "center"
   },
-  headerTitle: {
+  logoText: {
     color: RED,
-    fontSize: 23,
+    fontSize: 25,
     fontWeight: "bold"
   },
   headerSub: {
-    color: MUTED,
-    fontSize: 10,
-    marginTop: 3
+    color: "#aaa",
+    fontSize: 12
   },
   content: {
-    padding: 14,
-    paddingBottom: 30
+    flex: 1,
+    padding: 14
   },
-  hero: {
-    backgroundColor: "#241010",
-    padding: 25,
-    borderRadius: 14,
-    alignItems: "center",
-    marginBottom: 20
-  },
-  heroTitle: {
-    color: "white",
+  sectionTitle: {
+    color: "#fff",
     fontSize: 22,
     fontWeight: "bold",
-    textAlign: "center"
+    marginBottom: 14
   },
-  heroSubtitle: {
-    color: RED,
-    fontSize: 19,
-    fontWeight: "bold",
-    marginTop: 8
+  welcomeText: {
+    color: "#ddd",
+    fontSize: 16,
+    marginBottom: 16
   },
-  heroText: {
-    color: "white",
-    marginTop: 8
-  },
-  heading: {
-    color: "white",
-    fontSize: 20,
-    fontWeight: "bold",
-    marginVertical: 14
-  },
-  card: {
+  homeCard: {
     backgroundColor: CARD,
+    padding: 18,
     borderRadius: 12,
-    padding: 15,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "#292929"
+    marginBottom: 12
   },
-  category: {
-    color: RED,
-    fontWeight: "bold",
-    fontSize: 12,
-    marginBottom: 7
+  homeCardTitle: {
+    color: "#fff",
+    fontSize: 17,
+    fontWeight: "bold"
+  },
+  homeCardSub: {
+    color: "#aaa",
+    marginTop: 8
+  },
+  newsCard: {
+    backgroundColor: CARD,
+    padding: 15,
+    borderRadius: 12,
+    marginBottom: 12
   },
   newsTitle: {
-    color: "white",
+    color: "#fff",
     fontSize: 17,
     fontWeight: "bold",
     marginBottom: 8
   },
-  englishTitle: {
-    color: "#D0D0D0",
-    fontSize: 13,
-    marginBottom: 8
-  },
-  description: {
-    color: "#E0E0E0",
+  newsSummary: {
+    color: "#ccc",
     fontSize: 14,
-    lineHeight: 23,
-    marginVertical: 7
+    lineHeight: 21
   },
-  small: {
-    color: MUTED,
-    fontSize: 11,
-    marginTop: 7
-  },
-  readMore: {
+  newsSource: {
     color: RED,
-    fontWeight: "bold",
-    marginTop: 12
+    fontSize: 12,
+    marginTop: 10
   },
-  mainButton: {
+  refreshButton: {
     backgroundColor: RED,
-    padding: 15,
-    borderRadius: 10,
-    alignItems: "center",
-    marginVertical: 7
-  },
-  languageButton: {
-    backgroundColor: "#333",
-    padding: 12,
+    padding: 13,
     borderRadius: 9,
     alignItems: "center",
+    marginBottom: 14
+  },
+  refreshText: {
+    color: "#fff",
+    fontWeight: "bold"
+  },
+  errorText: {
+    color: "#ff7777",
+    marginVertical: 10
+  },
+  emptyText: {
+    color: "#aaa",
+    textAlign: "center",
+    marginTop: 25,
+    fontSize: 15
+  },
+  matchCard: {
+    backgroundColor: CARD,
+    padding: 15,
+    borderRadius: 12,
     marginBottom: 12
   },
-  buttonText: {
-    color: "white",
-    fontWeight: "bold"
+  matchDate: {
+    color: "#aaa",
+    fontSize: 12,
+    marginBottom: 12
   },
-  matchRow: {
+  matchTeams: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginVertical: 15
+    justifyContent: "space-between"
+  },
+  teamSide: {
+    flex: 1
   },
   teamName: {
-    color: "white",
-    fontSize: 12,
-    flex: 1,
+    color: "#fff",
+    fontSize: 13,
+    fontWeight: "bold",
     textAlign: "center"
   },
-  score: {
-    color: "white",
-    fontSize: 20,
-    fontWeight: "bold",
-    marginHorizontal: 8
+  scoreBox: {
+    alignItems: "center",
+    paddingHorizontal: 8
   },
-  status: {
+  scoreText: {
+    color: "#fff",
+    fontSize: 22,
+    fontWeight: "bold"
+  },
+  matchStatus: {
     color: RED,
-    textAlign: "center",
-    fontWeight: "bold"
+    fontSize: 11,
+    marginTop: 4
   },
-  error: {
-    color: "#FF7777",
-    marginVertical: 12
+  matchTap: {
+    color: "#aaa",
+    fontSize: 12,
+    textAlign: "right",
+    marginTop: 12
   },
-  input: {
-    backgroundColor: CARD,
-    color: "white",
+  filterRow: {
+    flexDirection: "row",
+    marginBottom: 15,
+    gap: 10
+  },
+  filterButton: {
+    flex: 1,
+    padding: 12,
     borderRadius: 9,
-    padding: 13,
-    marginVertical: 7,
-    borderWidth: 1,
-    borderColor: "#444"
+    backgroundColor: CARD,
+    alignItems: "center"
   },
-  textArea: {
-    minHeight: 110,
-    textAlignVertical: "top"
+  filterActive: {
+    backgroundColor: RED
   },
-  categoryButton: {
-    backgroundColor: "#333",
-    padding: 10,
-    borderRadius: 8,
-    marginRight: 7,
-    marginVertical: 8
-  },
-  deleteText: {
-    color: "#FF5555",
-    marginTop: 12,
+  filterText: {
+    color: "#fff",
     fontWeight: "bold"
   },
-  backButton: {
+  updatedText: {
+    color: "#888",
+    fontSize: 11,
+    marginBottom: 12
+  },
+  detailHeader: {
+    flexDirection: "row",
+    alignItems: "center",
     padding: 14,
     backgroundColor: CARD
   },
+  backButton: {
+    paddingRight: 12
+  },
   backText: {
-    color: "white",
-    fontSize: 16
+    color: RED,
+    fontSize: 16,
+    fontWeight: "bold"
+  },
+  detailTitle: {
+    color: "#fff",
+    fontSize: 17,
+    fontWeight: "bold"
+  },
+  webView: {
+    flex: 1,
+    backgroundColor: BG
+  },
+  input: {
+    backgroundColor: CARD,
+    color: "#fff",
+    padding: 13,
+    borderRadius: 9,
+    marginBottom: 12
+  },
+  multiline: {
+    minHeight: 100,
+    textAlignVertical: "top"
+  },
+  deleteText: {
+    color: "#ff7777",
+    marginTop: 12
   },
   bottomNav: {
     flexDirection: "row",
-    backgroundColor: "#181818",
-    borderTopWidth: 1,
-    borderTopColor: "#333",
-    paddingVertical: 8
+    backgroundColor: CARD,
+    paddingVertical: 9,
+    justifyContent: "space-around"
   },
   navItem: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 8
+    padding: 5
+  },
+  navActive: {
+    borderBottomWidth: 2,
+    borderBottomColor: RED
   },
   navText: {
-    color: MUTED,
-    fontSize: 10
-  },
-  activeNav: {
-    borderTopWidth: 2,
-    borderTopColor: RED
-  },
-  activeNavText: {
-    color: RED,
-    fontWeight: "bold"
+    color: "#fff",
+    fontSize: 11
   }
 });
