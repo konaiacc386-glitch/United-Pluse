@@ -5,8 +5,7 @@ import {
   Alert, StatusBar, ActivityIndicator,
   Linking, RefreshControl
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-
+import { WebView } from "react-native-webview";
 const RED="#DA291C", BG="#101010", CARD="#1B1B1B", MUTED="#A5A5A5";
 const KEY="united-pluse-local-news-v2";
 
