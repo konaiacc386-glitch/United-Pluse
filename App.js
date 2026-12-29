@@ -14,9 +14,7 @@ const BG="#101010";
 const CARD="#1B1B1B";
 const MUTED="#A5A5A5";
 const KEY="united-pluse-local-news-v2";
-
-const RSS_URL=
-  "https://news.google.com/rss/search?q=Manchester+United&hl=en-GB&gl=GB&ceid=GB:en";
+const RSS_URL="https://news.google.com/rss/search?q=Manchester+United&hl=en-GB&gl=GB&ceid=GB:en";
 
 const categories=[
   "Team News","Transfer News","Match Day",
@@ -59,13 +57,12 @@ const getCategory=title=>{
   return "Team News";
 };
 
-// Burmese translation with two fallback services
+// Google Translate + MyMemory fallback
 async function translateToMyanmar(text){
   if(!text)return "";
 
   const q=encodeURIComponent(text.slice(0,4500));
 
-  // First service: Google Translate
   try{
     const response=await fetch(
       "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=my&dt=t&q="+q
@@ -73,7 +70,6 @@ async function translateToMyanmar(text){
 
     if(response.ok){
       const data=await response.json();
-
       const result=Array.isArray(data?.[0])
         ?data[0].map(part=>part?.[0]||"").join("").trim()
         :"";
@@ -82,7 +78,6 @@ async function translateToMyanmar(text){
     }
   }catch(e){}
 
-  // Second service: MyMemory
   try{
     const response=await fetch(
       "https://api.mymemory.translated.net/get?q="+q+"&langpair=en|my"
@@ -170,18 +165,21 @@ export default function App(){
         throw new Error("No news");
       }
 
-      // Show English news immediately
+      // Show English news first
       setNews(parsed);
 
-      // Translate each article into Burmese
+      // Translate articles one by one
       const translated=[];
 
       for(let i=0;i<parsed.length;i++){
         const result=await translateArticle(parsed[i]);
         translated.push(result);
 
-        // Update screen as each article is translated
-        setNews([...translated,...parsed.slice(i+1)]);
+        // Show translated articles as they finish
+        setNews([
+          ...translated,
+          ...parsed.slice(i+1)
+        ]);
       }
 
       setNews(translated);
@@ -400,7 +398,6 @@ export default function App(){
         ))}
 
         {loading?<ActivityIndicator color={RED}/>:null}
-
         {error?<Text style={s.error}>{error}</Text>:null}
       </>
     );
@@ -426,7 +423,6 @@ export default function App(){
         {error?<Text style={s.error}>{error}</Text>:null}
 
         {news.map(n=><NewsCard key={n.id} n={n}/>)}
-
         {localNews.map(n=><NewsCard key={n.id} n={n}/>)}
       </>
     );
@@ -437,7 +433,6 @@ export default function App(){
 
         <View style={s.card}>
           <Text style={s.cardTitle}>Fixtures & Results</Text>
-
           <Text style={s.muted}>
             ပွဲစဉ်နဲ့ Live Score ဝန်ဆောင်မှုကို နောက်အဆင့်မှာ ချိတ်ဆက်မယ်။
           </Text>
@@ -537,7 +532,6 @@ export default function App(){
               )}
 
               {field("Source name",sourceName,setSourceName,"Publisher")}
-
               {field("Source URL",source,setSource,"https://...")}
 
               <TouchableOpacity style={s.button} onPress={publish}>
@@ -565,6 +559,8 @@ export default function App(){
         )}
       </>
     );
+
+    return null;
   };
 
   const nav=[
@@ -585,7 +581,6 @@ export default function App(){
           <Text style={s.brand}>
             UNITED <Text style={{color:RED}}>PLUSE</Text>
           </Text>
-
           <Text style={s.small}>THE REDS. ONE HOME.</Text>
         </View>
 
@@ -643,10 +638,7 @@ export default function App(){
             }
           >
             {page()}
-
-            <Text style={s.footer}>
-              UNITED PLUSE • FAN APP
-            </Text>
+            <Text style={s.footer}>UNITED PLUSE • FAN APP</Text>
           </ScrollView>
 
           <View style={s.nav}>
@@ -656,21 +648,17 @@ export default function App(){
                 onPress={()=>setTab(id)}
                 style={s.navItem}
               >
-                <Text
-                  style={{
-                    fontSize:18,
-                    color:tab===id?RED:MUTED
-                  }}
-                >
+                <Text style={{
+                  fontSize:18,
+                  color:tab===id?RED:MUTED
+                }}>
                   {ico}
                 </Text>
 
-                <Text
-                  style={{
-                    fontSize:8,
-                    color:tab===id?"white":MUTED
-                  }}
-                >
+                <Text style={{
+                  fontSize:8,
+                  color:tab===id?"white":MUTED
+                }}>
                   {labels[id.toLowerCase()]||id}
                 </Text>
               </TouchableOpacity>
@@ -683,7 +671,10 @@ export default function App(){
 }
 
 const s=StyleSheet.create({
-  safe:{flex:1,backgroundColor:BG},
+  safe:{
+    flex:1,
+    backgroundColor:BG
+  },
 
   header:{
     height:66,
@@ -864,4 +855,15 @@ const s=StyleSheet.create({
 
   rowBetween:{
     flexDirection:"row",
-    justifyC
+    justifyContent:"space-between",
+    alignItems:"center"
+  },
+
+  wrap:{
+    flexDirection:"row",
+    flexWrap:"wrap",
+    gap:6,
+    marginVertical:10
+  },
+
+  ch
