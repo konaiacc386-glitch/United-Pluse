@@ -1,4 +1,3 @@
-
 import React, {useEffect, useState, useCallback} from "react";
 import {
   SafeAreaView, View, Text, ScrollView,
@@ -165,17 +164,14 @@ export default function App(){
         throw new Error("No news");
       }
 
-      // Show English news first
       setNews(parsed);
 
-      // Translate articles one by one
       const translated=[];
 
       for(let i=0;i<parsed.length;i++){
         const result=await translateArticle(parsed[i]);
         translated.push(result);
 
-        // Show translated articles as they finish
         setNews([
           ...translated,
           ...parsed.slice(i+1)
@@ -439,46 +435,39 @@ export default function App(){
         </View>
       </>
     );
-
     if(tab==="Players")return(
       <>
-        <Text style={s.section}>ကစားသမား Update</Text>
-
+        <Text style={s.section}>ကစားသမားများ</Text>
         <View style={s.card}>
-          <Text style={s.cardTitle}>First Team</Text>
-          <Text style={s.muted}>ကစားသမားသတင်းများ</Text>
+          <Text style={s.cardTitle}>Manchester United Squad</Text>
+          <Text style={s.muted}>
+            ကစားသမားစာရင်းကို နောက်အဆင့်မှာ ချိတ်ဆက်မယ်။
+          </Text>
         </View>
       </>
     );
 
     if(tab==="Club")return(
       <>
-        <Text style={s.section}>THE CLUB</Text>
-
+        <Text style={s.section}>ကျွန်ုပ်တို့၏အသင်း</Text>
         <View style={s.card}>
-          <Text style={s.cardTitle}>Manchester United</Text>
-
+          <Text style={s.heroTitle}>MANCHESTER UNITED</Text>
           <Text style={s.muted}>
-            Club history • Old Trafford • Legends • Academy
+            Official Club News and Updates
           </Text>
-
-          <TouchableOpacity
-            onPress={()=>openArticle("https://www.manutd.com")}
-          >
-            <Text style={s.link}>manutd.com ↗</Text>
-          </TouchableOpacity>
         </View>
       </>
     );
 
     if(tab==="Admin")return(
       <>
+        <Text style={s.section}>Admin Panel</Text>
+
         {!admin?(
           <View style={s.card}>
             <Text style={s.cardTitle}>Admin Login</Text>
-            <Text style={s.muted}>Demo PIN: 2468</Text>
 
-            {field("Admin PIN",pin,setPin,"Enter PIN")}
+            {field("PIN",pin,setPin,"Enter admin PIN")}
 
             <TouchableOpacity style={s.button} onPress={login}>
               <Text style={s.buttonText}>Login</Text>
@@ -486,71 +475,55 @@ export default function App(){
           </View>
         ):(
           <>
-            <View style={s.rowBetween}>
-              <Text style={s.section}>ADMIN DASHBOARD</Text>
-
-              <TouchableOpacity
-                onPress={()=>{
-                  setAdmin(false);
-                  setTab("Home");
-                }}
-              >
-                <Text style={s.link}>Logout</Text>
-              </TouchableOpacity>
-            </View>
-
             <View style={s.card}>
               <Text style={s.cardTitle}>
-                {editing?"Edit article":"Publish a news article"}
+                {editing?"Edit News":"Publish News"}
               </Text>
 
-              <View style={s.wrap}>
+              <Text style={s.fieldLabel}>Category</Text>
+
+              <ScrollView horizontal>
                 {categories.map(c=>(
                   <TouchableOpacity
                     key={c}
                     onPress={()=>setCategory(c)}
                     style={[
-                      s.chip,
-                      category===c&&s.chipActive
+                      s.categoryButton,
+                      category===c&&{backgroundColor:RED}
                     ]}
                   >
-                    <Text style={{color:"white",fontSize:11}}>
-                      {c}
-                    </Text>
+                    <Text style={s.buttonText}>{c}</Text>
                   </TouchableOpacity>
                 ))}
-              </View>
+              </ScrollView>
 
               {field("Headline",title,setTitle,"News headline")}
-
-              {field(
-                "Summary",
-                summary,
-                setSummary,
-                "Write a short summary",
-                true
-              )}
-
-              {field("Source name",sourceName,setSourceName,"Publisher")}
+              {field("Summary",summary,setSummary,"News summary",true)}
+              {field("Source Name",sourceName,setSourceName,"BBC Sport")}
               {field("Source URL",source,setSource,"https://...")}
 
               <TouchableOpacity style={s.button} onPress={publish}>
                 <Text style={s.buttonText}>
-                  {editing?"Save changes":"Publish locally"}
+                  {editing?"Update News":"Publish News"}
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
+                style={s.cancelButton}
                 onPress={resetForm}
-                style={{padding:12,alignItems:"center"}}
               >
-                <Text style={s.muted}>Clear form</Text>
+                <Text style={s.muted}>Clear Form</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={s.cancelButton}
+                onPress={()=>setAdmin(false)}
+              >
+                <Text style={s.muted}>Logout</Text>
               </TouchableOpacity>
             </View>
 
-            <Text style={s.section}>
-              MANAGE LOCAL ARTICLES ({localNews.length})
-            </Text>
+            <Text style={s.section}>Published News</Text>
 
             {localNews.map(n=>(
               <NewsCard key={n.id} n={n}/>
@@ -563,72 +536,52 @@ export default function App(){
     return null;
   };
 
-  const nav=[
-    ["Home","⌂"],
-    ["News","▤"],
-    ["Matches","⚽"],
-    ["Players","♟"],
-    ["Club","🏟"],
-    ["Admin","⚙"]
-  ];
-
   return(
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.container}>
       <StatusBar barStyle="light-content" backgroundColor={BG}/>
 
       <View style={s.header}>
         <View>
-          <Text style={s.brand}>
-            UNITED <Text style={{color:RED}}>PLUSE</Text>
-          </Text>
-          <Text style={s.small}>THE REDS. ONE HOME.</Text>
+          <Text style={s.logo}>UNITED <Text style={{color:RED}}>PLUSE</Text></Text>
+          <Text style={s.small}>MANCHESTER UNITED FAN APP</Text>
         </View>
 
         <TouchableOpacity
+          style={s.language}
           onPress={()=>setLang(my?"en":"my")}
-          style={s.lang}
         >
-          <Text style={{color:"white",fontWeight:"700"}}>
-            {my?"မြန်မာ":"EN"}
+          <Text style={s.buttonText}>
+            {my?"EN":"မြန်မာ"}
           </Text>
         </TouchableOpacity>
       </View>
 
       {selectedArticle?(
         <View style={{flex:1}}>
-          <View style={s.articleBar}>
-            <TouchableOpacity
-              onPress={()=>setSelectedArticle(null)}
-              style={{padding:12}}
-            >
-              <Text style={s.link}>← BACK TO UNITED PLUSE</Text>
-            </TouchableOpacity>
-
-            <Text style={s.articleLabel}>ORIGINAL ARTICLE</Text>
-          </View>
+          <TouchableOpacity
+            style={s.backButton}
+            onPress={()=>setSelectedArticle(null)}
+          >
+            <Text style={s.link}>← Back to News</Text>
+          </TouchableOpacity>
 
           <WebView
             source={{uri:selectedArticle}}
-            style={{flex:1,backgroundColor:BG}}
             startInLoadingState
-            javaScriptEnabled
-            domStorageEnabled
             renderLoading={()=>(
               <View style={s.webLoading}>
                 <ActivityIndicator color={RED} size="large"/>
                 <Text style={s.muted}>Loading article...</Text>
               </View>
             )}
-            onError={()=>Alert.alert(
-              "Page error",
-              "ဒီစာမျက်နှာကို ဖွင့်မရပါ။"
-            )}
+            style={{flex:1,backgroundColor:BG}}
           />
         </View>
       ):(
         <>
           <ScrollView
-            contentContainerStyle={s.content}
+            style={s.content}
+            contentContainerStyle={{paddingBottom:25}}
             refreshControl={
               <RefreshControl
                 refreshing={loading}
@@ -638,29 +591,31 @@ export default function App(){
             }
           >
             {page()}
-            <Text style={s.footer}>UNITED PLUSE • FAN APP</Text>
           </ScrollView>
 
-          <View style={s.nav}>
-            {nav.map(([id,ico])=>(
+          <View style={s.bottomNav}>
+            {[
+              ["Home","⌂","ပင်မ"],
+              ["News","▤","သတင်း"],
+              ["Matches","⚽","ပွဲစဉ်"],
+              ["Players","♙","ကစားသမား"],
+              ["Club","♜","အသင်း"],
+              ["Admin","⚙","Admin"]
+            ].map(([id,icon,label])=>(
               <TouchableOpacity
                 key={id}
-                onPress={()=>setTab(id)}
                 style={s.navItem}
+                onPress={()=>setTab(id)}
               >
-                <Text style={{
-                  fontSize:18,
-                  color:tab===id?RED:MUTED
-                }}>
-                  {ico}
-                </Text>
+                <Text style={[
+                  s.navIcon,
+                  tab===id&&{color:RED}
+                ]}>{icon}</Text>
 
-                <Text style={{
-                  fontSize:8,
-                  color:tab===id?"white":MUTED
-                }}>
-                  {labels[id.toLowerCase()]||id}
-                </Text>
+                <Text style={[
+                  s.navText,
+                  tab===id&&{color:RED}
+                ]}>{label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -671,199 +626,194 @@ export default function App(){
 }
 
 const s=StyleSheet.create({
-  safe:{
+  container:{
     flex:1,
     backgroundColor:BG
   },
-
   header:{
-    height:66,
-    paddingHorizontal:16,
     flexDirection:"row",
-    alignItems:"center",
     justifyContent:"space-between",
+    alignItems:"center",
+    paddingHorizontal:16,
+    paddingVertical:14,
     borderBottomWidth:1,
     borderBottomColor:"#292929"
   },
-
-  brand:{
-    color:"white",
+  logo:{
+    color:"#FFFFFF",
     fontSize:22,
     fontWeight:"900",
     letterSpacing:1
   },
-
   small:{
     color:MUTED,
+    fontSize:11,
+    marginTop:5
+  },
+  language:{
+    backgroundColor:CARD,
+    paddingHorizontal:14,
+    paddingVertical:9,
+    borderRadius:8
+  },
+  content:{
+    flex:1,
+    paddingHorizontal:14,
+    paddingTop:14
+  },
+  hero:{
+    backgroundColor:CARD,
+    padding:20,
+    borderRadius:14,
+    marginBottom:20,
+    borderLeftWidth:4,
+    borderLeftColor:RED
+  },
+  heroTitle:{
+    color:"#FFFFFF",
+    fontSize:24,
+    fontWeight:"900",
+    marginVertical:12
+  },
+  section:{
+    color:"#FFFFFF",
+    fontSize:20,
+    fontWeight:"800",
+    marginTop:10,
+    marginBottom:12
+  },
+  card:{
+    backgroundColor:CARD,
+    padding:15,
+    borderRadius:12,
+    marginBottom:12
+  },
+  tag:{
+    color:RED,
+    fontSize:11,
+    fontWeight:"800",
+    marginBottom:9
+  },
+  burmeseTitle:{
+    color:"#FFFFFF",
+    fontSize:17,
+    fontWeight:"800",
+    lineHeight:26,
+    marginBottom:8
+  },
+  cardTitle:{
+    color:"#FFFFFF",
+    fontSize:15,
+    fontWeight:"700",
+    lineHeight:23,
+    marginBottom:10
+  },
+  translationBox:{
+    backgroundColor:"#242424",
+    padding:12,
+    borderRadius:8,
+    marginVertical:10
+  },
+  translationLabel:{
+    color:RED,
+    fontSize:12,
+    fontWeight:"800",
+    marginBottom:7
+  },
+  muted:{
+    color:"#C5C5C5",
+    fontSize:14,
+    lineHeight:23
+  },
+  link:{
+    color:"#FF5A50",
+    fontWeight:"800",
+    fontSize:13,
+    marginTop:12
+  },
+  button:{
+    backgroundColor:RED,
+    padding:14,
+    borderRadius:9,
+    alignItems:"center",
+    marginTop:12
+  },
+  buttonText:{
+    color:"#FFFFFF",
+    fontWeight:"800",
+    fontSize:13
+  },
+  bottomNav:{
+    flexDirection:"row",
+    justifyContent:"space-around",
+    alignItems:"center",
+    backgroundColor:"#181818",
+    borderTopWidth:1,
+    borderTopColor:"#333333",
+    paddingVertical:9
+  },
+  navItem:{
+    alignItems:"center",
+    flex:1
+  },
+  navIcon:{
+    color:"#AAAAAA",
+    fontSize:19
+  },
+  navText:{
+    color:"#AAAAAA",
     fontSize:9,
     marginTop:4
   },
-
-  lang:{
-    borderWidth:1,
-    borderColor:"#444",
-    borderRadius:18,
-    padding:9
-  },
-
-  content:{
-    padding:16,
-    paddingBottom:30
-  },
-
-  hero:{
-    backgroundColor:"#251211",
-    borderColor:"#54221D",
-    borderWidth:1,
-    borderRadius:17,
-    padding:18,
-    marginBottom:22
-  },
-
-  tag:{
-    color:"#FF8177",
-    fontSize:9,
-    fontWeight:"900",
-    letterSpacing:1,
-    marginBottom:8
-  },
-
-  heroTitle:{
-    color:"white",
-    fontSize:27,
-    fontWeight:"900",
-    lineHeight:34,
-    marginBottom:10
-  },
-
-  section:{
-    color:"white",
-    fontWeight:"900",
-    fontSize:14,
-    marginBottom:12,
-    marginTop:8
-  },
-
-  card:{
-    backgroundColor:CARD,
-    borderColor:"#303030",
-    borderWidth:1,
-    borderRadius:14,
-    padding:15,
-    marginBottom:13
-  },
-
-  cardTitle:{
-    color:"white",
-    fontSize:15,
-    fontWeight:"800",
-    marginBottom:8
-  },
-
-  burmeseTitle:{
-    color:"white",
-    fontSize:18,
-    fontWeight:"900",
-    lineHeight:27,
-    marginBottom:10
-  },
-
-  translationBox:{
-    backgroundColor:"#111",
-    borderRadius:9,
-    padding:11,
-    marginBottom:12
-  },
-
-  translationLabel:{
-    color:"#FF8177",
-    fontSize:10,
-    fontWeight:"900",
-    marginBottom:7
-  },
-
-  muted:{
-    color:"#B5B5B5",
-    fontSize:12,
-    lineHeight:19
-  },
-
-  footer:{
-    color:"#666",
-    fontSize:9,
-    textAlign:"center",
-    marginTop:10
-  },
-
-  nav:{
-    height:65,
-    backgroundColor:"#171717",
-    borderTopColor:"#303030",
-    borderTopWidth:1,
-    flexDirection:"row",
-    alignItems:"center"
-  },
-
-  navItem:{
-    flex:1,
-    alignItems:"center",
-    gap:3
-  },
-
-  input:{
-    backgroundColor:"#111",
-    borderColor:"#444",
-    borderWidth:1,
-    borderRadius:9,
-    padding:11,
-    color:"white",
-    fontSize:13,
-    marginTop:5
-  },
-
-  fieldLabel:{
-    color:"#DDD",
-    fontSize:11,
-    fontWeight:"700"
-  },
-
-  button:{
-    backgroundColor:RED,
-    borderRadius:10,
-    padding:13,
-    alignItems:"center",
-    marginTop:12
-  },
-
-  buttonText:{
-    color:"white",
-    fontWeight:"900"
-  },
-
-  link:{
-    color:"#FF8177",
-    fontSize:11,
-    marginTop:7
-  },
-
-  actions:{
-    flexDirection:"row",
-    justifyContent:"flex-end",
-    gap:22,
-    marginTop:12
-  },
-
   rowBetween:{
     flexDirection:"row",
     justifyContent:"space-between",
     alignItems:"center"
   },
-
-  wrap:{
-    flexDirection:"row",
-    flexWrap:"wrap",
-    gap:6,
+  input:{
+    backgroundColor:"#252525",
+    color:"#FFFFFF",
+    borderRadius:8,
+    padding:12,
+    marginTop:6,
+    fontSize:14,
+    minHeight:45
+  },
+  fieldLabel:{
+    color:"#FFFFFF",
+    fontSize:13,
+    fontWeight:"700",
+    marginTop:8
+  },
+  categoryButton:{
+    backgroundColor:"#333333",
+    padding:10,
+    borderRadius:8,
+    marginRight:8,
     marginVertical:10
   },
-
-  ch
+  cancelButton:{
+    padding:12,
+    alignItems:"center"
+  },
+  actions:{
+    flexDirection:"row",
+    justifyContent:"space-between",
+    marginTop:10
+  },
+  error:{
+    color:"#FF7777",
+    marginVertical:12
+  },
+  backButton:{
+    padding:14,
+    backgroundColor:CARD
+  },
+  webLoading:{
+    flex:1,
+    alignItems:"center",
+    justifyContent:"center",
+    gap:12,
+    backgroundColor:BG
+  }
+});
